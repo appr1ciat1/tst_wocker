@@ -4,10 +4,10 @@
   "rows": 1921,
   "tickers": 116,
   "sha256": {
-    "open": "e96ae7c1ba708ebcb3dd18bf9e76ade82c281372c4da2df87dc4121fabd9d40b",
-    "high": "ff9c268c001eec59fb45712bf3c3cafa038b57dd0494ff1d4f1e6c4975a4e8b7",
-    "low": "268d838038b19bb1b6db4bffa7f9ace47486863cbfcc701762c1d9dd9ca5cd3b",
-    "close": "533f2d1770ee8dbf72f6d26330fd7e6056cfb651709114f254818b17155658fe",
-    "volume": "3a2ee2cd1561c91081464e10fcb30cfeb793c4814ab3fed1c1eac3d249e31d89"
+    "open": "eaeb2d99781610d25f1b8301ca14f6782d1b6f1ac98dc8c0357326c49dc89dae",
+    "high": "cb96f8ea28dab8d06e65842acc55f6762f286f886334d3f5db8e7df90fee9e99",
+    "low": "883cffb62e9995b875f79afa25170fe709d9ff93a9260d9f630149bb15a776cb",
+    "close": "add40730fa477094b1e58a0cb23e0d8600ae2454086dbcca80831408ae3d478e",
+    "volume": "c54b3916cf6aa00e23a6da883615c4c4d8a8ba6f9360d51c38c5031b6afb5760"
   }
 }

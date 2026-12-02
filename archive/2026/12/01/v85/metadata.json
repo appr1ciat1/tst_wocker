@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-01T09:20:58.816965",
+  "created_at": "2026-12-02T07:07:13.371250",
   "strategy_version": "v8.5",
-  "git_sha": "1faad574602ad0d04d080408fdbaa3c858c53fe1",
+  "git_sha": "58c9927963494c7e247d398f588fc7899e221ef4",
   "report_date": "2026-12-01",
   "config": {
     "tp_pct": 0.15,
@@ -134,14 +134,14 @@
     ]
   },
   "metrics": {
-    "total_return": 5.75027922939032,
-    "ann_return": 0.2950881909734695,
-    "sharpe": 1.1230720533720244,
-    "geometric_sharpe": 1.131358172635244,
-    "sortino": 1.3890557883698715,
-    "calmar": 0.7200338378853807,
-    "max_drawdown_pct": -0.4098254490929125,
-    "total_trades": 1005
+    "total_return": 6.617487398403514,
+    "ann_return": 0.3164581916626046,
+    "sharpe": 1.1870057035693051,
+    "geometric_sharpe": 1.214663758868793,
+    "sortino": 1.4965906380228582,
+    "calmar": 0.797435677620859,
+    "max_drawdown_pct": -0.3968447870388171,
+    "total_trades": 1004
   },
   "artifacts": {
     "equity": "artifacts/equity_20261201.csv",

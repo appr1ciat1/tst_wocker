@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-01T09:21:46.413476",
+  "created_at": "2026-12-02T07:07:55.260175",
   "strategy_version": "v8.5",
-  "git_sha": "1faad574602ad0d04d080408fdbaa3c858c53fe1",
+  "git_sha": "58c9927963494c7e247d398f588fc7899e221ef4",
   "report_date": "2026-12-01",
   "config": {
     "tp_pct": 0.15,
@@ -134,13 +134,13 @@
     ]
   },
   "metrics": {
-    "total_return": 12.358955162547629,
-    "ann_return": 0.42050267854037604,
-    "sharpe": 1.4266091047395322,
-    "geometric_sharpe": 1.5439005419437892,
-    "sortino": 2.027638909990866,
-    "calmar": 1.5229263196396463,
-    "max_drawdown_pct": -0.2761149197551954,
+    "total_return": 12.358953325051258,
+    "ann_return": 0.42050265208278814,
+    "sharpe": 1.4266090528337934,
+    "geometric_sharpe": 1.543900467410247,
+    "sortino": 2.0276388356095176,
+    "calmar": 1.522925979007022,
+    "max_drawdown_pct": -0.27611496414091263,
     "total_trades": 883
   },
   "artifacts": {
