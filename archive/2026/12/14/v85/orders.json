@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "signal_date": "2026-12-14",
-  "generated_at": "2026-12-14T09:20:52",
+  "generated_at": "2026-12-15T06:48:32",
   "model_version": "v8.5",
   "universe": [
     "1101",
@@ -126,13 +126,13 @@
     {
       "date": "2019-09-09",
       "status": "filled",
-      "n_filled": 113,
-      "n_active": 113,
+      "n_filled": 112,
+      "n_active": 112,
       "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
-        "TWSE": 108,
+        "TWSE": 107,
         "TPEx": 5
       },
       "reason": null
@@ -140,13 +140,13 @@
     {
       "date": "2021-04-06",
       "status": "filled",
-      "n_filled": 113,
-      "n_active": 114,
+      "n_filled": 112,
+      "n_active": 113,
       "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
-        "TWSE": 108,
+        "TWSE": 107,
         "TPEx": 5
       },
       "reason": null
@@ -154,13 +154,13 @@
     {
       "date": "2021-08-17",
       "status": "filled",
-      "n_filled": 113,
-      "n_active": 114,
+      "n_filled": 112,
+      "n_active": 113,
       "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
-        "TWSE": 108,
+        "TWSE": 107,
         "TPEx": 5
       },
       "reason": null
@@ -168,14 +168,18 @@
     {
       "date": "2025-08-01",
       "status": "filled",
-      "n_filled": 114,
-      "n_active": 114,
+      "n_filled": 109,
+      "n_active": 113,
       "one_sided": 0,
-      "missing": [],
+      "missing": [
+        "3529",
+        "4743",
+        "5274",
+        "6547"
+      ],
       "rejected": [],
       "sources": {
-        "TWSE": 110,
-        "TPEx": 4
+        "TWSE": 109
       },
       "reason": null
     }
@@ -267,7 +271,7 @@
       "ticker": "1216",
       "side": "buy",
       "rank": 6,
-      "score": 3.4,
+      "score": 3.45,
       "model_entry_ref": "next_open",
       "reference_close": 78.5,
       "limit_price": 78.5,
@@ -283,7 +287,7 @@
       "ticker": "2618",
       "side": "buy",
       "rank": 7,
-      "score": 3.1667,
+      "score": 3.2167,
       "model_entry_ref": "next_open",
       "reference_close": 44.85,
       "limit_price": 44.85,
