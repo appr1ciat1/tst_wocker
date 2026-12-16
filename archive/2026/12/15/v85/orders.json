@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "signal_date": "2026-12-15",
-  "generated_at": "2026-12-15T09:22:43",
+  "generated_at": "2026-12-16T04:27:18",
   "model_version": "v8.5",
   "universe": [
     "1101",
@@ -126,13 +126,13 @@
     {
       "date": "2019-09-09",
       "status": "filled",
-      "n_filled": 113,
-      "n_active": 113,
+      "n_filled": 112,
+      "n_active": 112,
       "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
-        "TWSE": 108,
+        "TWSE": 107,
         "TPEx": 5
       },
       "reason": null
@@ -140,13 +140,13 @@
     {
       "date": "2021-04-06",
       "status": "filled",
-      "n_filled": 113,
-      "n_active": 114,
+      "n_filled": 112,
+      "n_active": 113,
       "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
-        "TWSE": 108,
+        "TWSE": 107,
         "TPEx": 5
       },
       "reason": null
@@ -154,13 +154,13 @@
     {
       "date": "2021-08-17",
       "status": "filled",
-      "n_filled": 113,
-      "n_active": 114,
-      "one_sided": 5,
+      "n_filled": 112,
+      "n_active": 113,
+      "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
-        "TWSE": 108,
+        "TWSE": 107,
         "TPEx": 5
       },
       "reason": null
@@ -168,13 +168,13 @@
     {
       "date": "2025-08-01",
       "status": "filled",
-      "n_filled": 114,
-      "n_active": 114,
+      "n_filled": 113,
+      "n_active": 113,
       "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
-        "TWSE": 110,
+        "TWSE": 109,
         "TPEx": 4
       },
       "reason": null
@@ -203,7 +203,7 @@
       "ticker": "2395",
       "side": "buy",
       "rank": 2,
-      "score": 3.8167,
+      "score": 3.8333,
       "model_entry_ref": "next_open",
       "reference_close": 660.0,
       "limit_price": 660.0,
@@ -248,26 +248,10 @@
     {
       "signal_date": "2026-12-15",
       "execution_date": "2026-12-16",
-      "ticker": "3045",
-      "side": "buy",
-      "rank": 5,
-      "score": 3.55,
-      "model_entry_ref": "next_open",
-      "reference_close": 131.0,
-      "limit_price": 131.0,
-      "tp_price": 146.9,
-      "sl_price": 119.075,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-14",
-      "model_version": "v8.5"
-    },
-    {
-      "signal_date": "2026-12-15",
-      "execution_date": "2026-12-16",
       "ticker": "1216",
       "side": "buy",
-      "rank": 6,
-      "score": 3.4333,
+      "rank": 5,
+      "score": 3.5,
       "model_entry_ref": "next_open",
       "reference_close": 78.4,
       "limit_price": 78.4,
