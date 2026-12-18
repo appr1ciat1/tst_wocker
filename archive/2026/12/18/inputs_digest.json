@@ -1,0 +1,13 @@
+{
+  "first_date": "2019-01-02",
+  "last_date": "2026-12-18",
+  "rows": 1934,
+  "tickers": 116,
+  "sha256": {
+    "open": "b8fef547c017e8d031edd17df23426739325757b35934067b60914dc539ac286",
+    "high": "cf4af195c2f9ee2c0234febba350c5e840047348ceb6f2ef758fbc020a11fad4",
+    "low": "2a129764a4e42568b6e7452303fc377e2d3710aa88a36b8aaf1214fece6b07b4",
+    "close": "ca36eab998593e2d4e8302040464ef9dacf183a7fbe3e06b204b37a4514f07ab",
+    "volume": "5572189ba40f8041f7e512813045d7a55e7f7c162bd66a14a105b47dee9fab48"
+  }
+}
