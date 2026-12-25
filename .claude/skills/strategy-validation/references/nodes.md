@@ -32,6 +32,7 @@ python -m pytest -q test_*.py
 **做法**：同一天，比對「發出的訂單」和「引擎隔日實際會進的場」。逐項核對：regime 開關與倍數、相關性過濾、動態 Top-K、跳空過濾、板塊上限、已持有標的、暫停期、部位大小。再比較不同策略的訂單：參數不同，訂單卻永遠相同，就是漏套規則。
 **通過**：標的一致；訂單帶有部位大小；引擎不進場的日子沒有買單。
 **假通過**：註解寫「嚴格對齊回測引擎」，但只複製了評分與均線條件。
+**本專案**：`pytest test_causality.py -k plan` 比對「前一晚的計畫」與「引擎隔天開盤買進」。
 **另查**：驗證腳本的預設參數。`walk_forward.py`、`walk_forward_nested.py`、`sweep.py`、`crisis_test.py` 呼叫 `ai_report.py` 時不帶策略參數，吃的是 argparse 預設值。跑之前先印：
 ```bash
 python -c "import sys; sys.argv=['x']; import ai_report as A; a=A.parse_args(); print(a.hybrid_tiered, a.consec_loss_limit, a.slippage, a.sl_atr)"
@@ -88,7 +89,7 @@ python -c "import sys; sys.argv=['x']; import ai_report as A; a=A.parse_args(); 
 **做法**：先 `verify_strategy.py`（靜態），再 `causality_check.py`（動態，必做）。
 **通過**：A future 與 B same-day 都是 0 次改變。
 **假通過**：`verify_strategy.py` 只比對幾個檔案裡的字串，不掃 `strategies/`，也看不出執行順序。典型漏網：迴圈先處理第 i 天的盤中停損，再用剛釋出的資金與名額在第 i 天「開盤」進場。開盤時不可能知道盤中會停損。
-**修法**：第 i 天出場釋出的現金、名額、暫停狀態，第 i+1 天才可用；部位大小用前一日權益。修完必須重跑 N4–N9，因為所有績效都變了。
+**修法**：第 i 天出場釋出的現金、名額、暫停狀態，第 i+1 天才可用；部位大小用前一日權益。最穩的寫法是讓迴圈照真實時間順序跑（先進場、後出場）。修完必須重跑 N4–N9，因為所有績效都變了。
 
 ## N2 股池與訊號
 **做法**：問「股池名單是哪一天決定的」。今天挑的熱門股拿去回測 2019 年，就是倖存者偏差，再嚴的統計也救不回來。
