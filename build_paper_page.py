@@ -5,7 +5,7 @@ build_paper_page.py — 乾淨的「四策略」Paper / 績效比較頁產生器
 跑四個正式註冊策略（v8.5 / GUARD / SURGE / SURGE PRO）全期回測，產出：
 - 一張正確的折線圖（chart.js，log 軸）：四條權益曲線（各自起點 normalize 為 100）
 - 四策略摘要表：年化 / Sharpe / MDD / Calmar / 交易數
-- 當日最強策略（SURGE PRO）的買入訊號
+- 當日 SURGE PRO 的買入訊號
 
 完全不含 v9 Hybrid Tiered / Core-Satellite 內容。資料只下載一次（共用 MarketData）。
 """
@@ -389,6 +389,15 @@ def today_signals(orders_glob="artifacts/orders_2*.json"):
     return latest, sigs
 
 
+def no_order_reason(sig_file):
+    """訂單檔沒有買單時的風控原因（舊格式訂單檔沒有這個欄位 → 空字串）。"""
+    try:
+        with open(sig_file, encoding="utf-8") as f:
+            return (json.load(f).get("plan") or {}).get("no_order_reason") or ""
+    except (OSError, TypeError, ValueError):
+        return ""
+
+
 def build_html(results, sig_file, signals, sells, tm_stats, tm_trades, buy_rounds=None, ninety=None, track=None):
     today = date.today().strftime("%Y-%m-%d")
     track = track or TRACKS[0]
@@ -423,7 +432,7 @@ def build_html(results, sig_file, signals, sells, tm_stats, tm_trades, buy_round
         buy_html = ("<table><tr><th>股票</th><th>參考進場</th><th>停利</th><th>停損</th><th>執行日</th></tr>"
                     f"{buy_rows}</table>")
     else:
-        buy_html = "<p style='color:#94a3b8'>🟢 -</p>"
+        buy_html = f"<p style='color:#94a3b8'>🟢 - {no_order_reason(sig_file)}</p>"
     # 賣出訊號（近 7 日出場）
     if sells:
         sell_rows = "".join(
@@ -525,9 +534,7 @@ def build_html(results, sig_file, signals, sells, tm_stats, tm_trades, buy_round
         n90_note = (
             f"近 {ninety['n']} 個交易日（{ninety['start']} → {ninety['end']}）："
             "4 策略回測權益（實線）vs ETF 買進持有（虛線），各自起點＝100（線性軸）。"
-            "<br>⚠️ 此窗為單向強漲段（大盤 0050 約 +40%）：不去風險的 v8.5 滿倉故短線報酬最高、"
-            "SURGE PRO 去風險最多（動態減碼）故短線最低——但 <b>全期年化反而是 SURGE PRO 最高</b>"
-            "（見上方摘要表），去風險的價值要在崩盤年才顯現。<b>短窗排序不代表長期優劣。</b>"
+            "<br><b>短窗排序不代表長期優劣</b>，全期數字見上方摘要表。"
         )
     else:
         n90_labels = "[]"
@@ -548,12 +555,11 @@ def build_html(results, sig_file, signals, sells, tm_stats, tm_trades, buy_round
         "<tr><td>〽️ 震盪盤整、方向不明</td><td><b style='color:#10b981'>GUARD</b> / <b style='color:#f59e0b'>SURGE</b></td>"
         "<td>graduated 弱勢自動減碼保護</td></tr>"
         "<tr><td>💥 升息／系統性崩盤（如 2022）</td><td><b style='color:#f59e0b'>SURGE</b>（最防守）</td>"
-        "<td>去風險＋不過度集中，崩盤年 OOS 最佳</td></tr>"
+        "<td>去風險＋不過度集中</td></tr>"
         "</table>"
         "<p style='color:#cbd5e1;font-size:.88rem;margin:12px 0 0;line-height:1.65'>"
-        "全期 2019–2026 數字 <b style='color:#ef4444'>SURGE PRO</b> 最強（年化／Sharpe／Calmar／PBO 皆居首）；"
-        "全天候平衡 <b style='color:#f59e0b'>SURGE</b> 最佳（回撤最淺 −21.5%、崩盤抗跌最好）。"
-        "<b>要榨乾回測優勢且能扛崩盤 → SURGE PRO；務實怕崩盤 → SURGE。</b></p>"
+        "上表是各策略的設計意圖。2026-12 修正回測的同日前視後，SURGE PRO 不再是全期最高，"
+        "四策略差距多在雜訊範圍內；實際數字以上方摘要表為準。</p>"
     )
 
     inst_widget_html = build_inst_widget()
