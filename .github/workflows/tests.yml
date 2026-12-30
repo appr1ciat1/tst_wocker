@@ -28,7 +28,9 @@ jobs:
       matrix:
         include:
           - name: 資料與訂單
-            args: --deselect test_causality.py test_*.py
+            args: --deselect test_causality.py --deselect test_engine_rules.py test_*.py
+          - name: 引擎規則
+            args: test_engine_rules.py
           - name: 策略因果性
             args: test_causality.py
     steps:
