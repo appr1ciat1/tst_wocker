@@ -16,13 +16,12 @@ mom_surge_pro (SURGE PRO)：SURGE 去風險不變 + 更激進分段加碼（VIX 
                    更高、cap 1.9、hold 25）。四段式：弱 0% / 強 12.5% / 更強(breadth≥.62,VIX≤18)
                    17% / 最強(breadth≥.72,VIX≤15) 18.5%。追最高報酬，代價是 2022 較弱。
 
-驗證（2019-01→2026-06，動態 Top-60，凍結同一份資料；ai_report --eval-start 全期交叉驗證吻合）：
-  baseline v8.5 : ann 40.2% / Sharpe 1.43 / MDD -41.1% / Calmar 0.98 / 938 筆
-  mom_guard     : ann 51.2% / Sharpe 1.78 / MDD -24.7% / Calmar 2.08 / 1014 筆
-  mom_surge     : ann 58.8% / Sharpe 1.86 / MDD -21.5% / Calmar 2.73 / 839 筆
-                  PBO 0.34、DSR 0.999、最差年(2022) OOS Sharpe -0.52（baseline -1.33）
-  mom_surge_pro : ann 67.1% / Sharpe 2.01 / MDD -22.7% / Calmar 2.96 / 780 筆
-                  多元池 PBO 0.086、DSR 1.000、2022 OOS Sharpe -1.13（較 SURGE 弱、換 +8pp 年化）
+績效（2019-07→2026-12-23，動態 Top-60，0 滑價；2026-12 修正引擎同日前視後重算）：
+  baseline v8.5 : ann 30.8% / Sharpe 1.21 / MDD -26.5% / 918 筆
+  mom_guard     : ann 34.7% / Sharpe 1.41 / MDD -21.9% / 984 筆
+  mom_surge     : ann 42.3% / Sharpe 1.48 / MDD -24.5% / 881 筆
+  mom_surge_pro : ann 32.6% / Sharpe 1.24 / MDD -29.2% / 732 筆
+下方參數註解中的 2026-07 以前數字（含 PBO、DSR、2022 OOS）來自修正前的引擎，尚未重算。
 """
 
 from typing import Tuple
@@ -52,7 +51,7 @@ SURGE_PARAMS = dict(
     max_regime_scale=1.7, strong_tiers=[(0.65, 20.0, 1.45), (0.75, 15.0, 1.75)],
 )
 # SURGE PRO：去風險不變，但「分段加碼」更激進（放寬 VIX 門檻 28、更高倍數、cap 1.9、hold 25）。
-# 追更高報酬（全期年化 67% vs SURGE 59%），代價是 2022 那年較弱（OOS Sharpe -1.13 vs -0.52）。
+# 設計目標是更高報酬；修正前視後全期年化並未高於 SURGE（見檔頭）。
 SURGE_PRO_PARAMS = dict(
     sl_atr=3.5, hold_days=25, regime_graduated=True, breadth_regime=True, regime_floor=0.0,
     dynamic_topk=True, dynamic_gap_filter=True, position_size=0.10,
@@ -116,7 +115,7 @@ class MomSurge(EngineStrategy):
 
 @register("mom_surge_pro")
 class MomSurgePro(EngineStrategy):
-    description = "SURGE PRO｜SURGE去風險不變+更激進分段加碼(弱0%/強12.5/更強17%/最強18.5%)，追最高報酬(67%)，2022較弱"
+    description = "SURGE PRO｜SURGE去風險不變+更激進分段加碼(弱0%/強12.5/更強17%/最強18.5%)，加碼最積極"
 
     def run_engine(self, data: MarketData, exec_cfg: ExecConfig):
         return _run({**SURGE_PRO_PARAMS, **self.params}, data, exec_cfg)

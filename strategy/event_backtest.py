@@ -439,7 +439,7 @@ class EventDrivenBacktester:
     def run(self, total_score, close_df, open_df, high_df, low_df, ma_60,
             top_k=3, threshold=2.0, atr_df=None,
             market_close=None, vol_df=None, universe_mask=None,
-            inst_flow_by_window=None, vix_series=None):
+            inst_flow_by_window=None, vix_series=None, plan_next_session=False):
         """
         執行事件驅動回測。
 
@@ -467,6 +467,10 @@ class EventDrivenBacktester:
             大盤指數收盤價（0050），用於 regime filter
         vol_df : pd.DataFrame, optional
             成交量矩陣，用於 volume confirmation
+        plan_next_session : bool
+            True 時另外算出「資料最後一日的下一個交易日」開盤要買什麼，寫入
+            self.next_session_plan。與回測走同一段進場程式（regime、breadth、名額、
+            已持有、暫停、相關性、部位大小全部適用），不影響回傳的 trades / equity。
 
         Returns
         -------
@@ -619,180 +623,39 @@ class EventDrivenBacktester:
         cl_pause_counter = 0     # 連損卡剩餘暫停天數
         regime_below_count = 0   # 大盤連續低於 60MA 的天數
 
+        # === 次一交易日計畫：在資料尾端附加一根「明日開盤」bar，只跑到進場為止 ===
+        # 明日開盤價未知，以今日收盤代入（跳空過大時的取消範圍另附在訂單上）。
+        # 今日沒有真實成交的股票留 NaN，is_tradable_bar 會排除。指標都已在上面算完，不受影響。
+        self.next_session_plan = None
+        plan_idx = None
+        if plan_next_session and len(dates) >= 60:
+            plan_idx = len(dates)
+            ref_price = close_df.iloc[-1].where(
+                high_df.iloc[-1].reindex(close_df.columns).notna()
+                & low_df.iloc[-1].reindex(close_df.columns).notna())
+            next_label = dates[-1] + pd.offsets.BDay(1)  # 只當索引標籤，真正執行日由呼叫端查交易日曆
+
+            def with_plan_bar(df, row):
+                return pd.concat([df, row.reindex(df.columns).to_frame(next_label).T])
+
+            open_df = with_plan_bar(open_df, ref_price)
+            high_df = with_plan_bar(high_df, ref_price)
+            low_df = with_plan_bar(low_df, ref_price)
+            if vol_df is not None:
+                vol_df = with_plan_bar(vol_df, vol_df.iloc[-1])
+            close_df = with_plan_bar(close_df, ref_price)
+            dates = close_df.index
+
         # 從第 60 天開始（確保技術指標已穩定）
         for i in range(60, len(dates)):
             date = dates[i]
 
-            # ── Step 1: 處理持倉的出場判定（根據今日盤中高低價） ──
-            exited_tickers = []
-            for ticker, trade in active_trades.items():
-                trade['days_held'] += 1
-                if not is_tradable_bar(ticker, i):
-                    continue
+            # 每日順序＝真實時間順序：開盤前狀態 → 開盤進場 → 盤中出場 → 收盤賣出 → 結算。
+            # 進場必須先於當日出場：盤中停損/停利釋出的現金與名額，開盤下單時還不存在。
+            # （test_causality.py 會改寫未來資料，驗證進場不受影響。）
 
-                current_high = high_df[ticker].iloc[i]
-                current_low = low_df[ticker].iloc[i]
-                current_close = close_df[ticker].iloc[i]
-
-                if pd.isna(current_close):
-                    continue
-
-                # 更新移動停利追蹤價（每日盤中最高價）
-                if not pd.isna(current_high):
-                    trade['highest_since_entry'] = max(
-                        trade['highest_since_entry'], current_high
-                    )
-
-                    # 動態調整 trailing stop level
-                    if self.trailing_stop and trade.get('atr_at_entry', 0) > 0:
-                        trailing_sl = (trade['highest_since_entry']
-                                       - trade['atr_at_entry'] * self.trailing_atr_mult)
-                        # trailing SL 只能往上調，不能往下
-                        trade['sl_price'] = max(trade['sl_price'], trailing_sl)
-
-                    # ── Breakeven Stop：獲利超過 breakeven_pct 後將 SL 移至成本價 ──
-                    if (self.breakeven_pct > 0
-                            and not trade.get('breakeven_activated', False)):
-                        unrealized = (current_high / trade['entry_price']) - 1
-                        if unrealized >= self.breakeven_pct:
-                            be_price = trade['entry_price']  # 成本價
-                            trade['sl_price'] = max(trade['sl_price'], be_price)
-                            trade['breakeven_activated'] = True
-
-                exit_triggered = False
-                exit_price = 0
-                exit_reason = ""
-                current_open = open_df[ticker].iloc[i] if ticker in open_df.columns else np.nan
-
-                # 優先檢查停損 / trailing stop（保守回測法）
-                # Gap-aware fill: 若開盤已穿越停損，成交價 = min(stop, open)
-                if current_low <= trade['sl_price']:
-                    exit_triggered = True
-                    if not pd.isna(current_open) and current_open < trade['sl_price']:
-                        exit_price = current_open  # gap down: 成交在開盤價
-                    else:
-                        exit_price = trade['sl_price']
-                    # 區分初始停損 vs trailing stop 觸發
-                    if (self.trailing_stop
-                            and trade['sl_price'] > trade['initial_sl_price']):
-                        exit_reason = "🟡 移動停利"
-                    else:
-                        exit_reason = "🔴 停損"
-                elif (not self.trailing_stop) and current_high >= trade['tp_price']:
-                    # Gap-aware fill: 若開盤已穿越停利，成交價 = max(tp, open)
-                    exit_triggered = True
-                    if not pd.isna(current_open) and current_open > trade['tp_price']:
-                        exit_price = current_open  # gap up: 成交在開盤價（更有利）
-                    else:
-                        exit_price = trade['tp_price']
-                    exit_reason = "🟢 停利"
-                elif (self.mid_hold_review
-                      and 10 <= trade['days_held'] <= 14
-                      and current_close < trade['entry_price']):
-                    # Mid-hold review: 持有 10-14 天仍虧損，且動量已衰退→提早出場
-                    try:
-                        ticker_score = total_score[ticker].iloc[i - 1] if i - 1 >= 0 else np.nan
-                        if not pd.isna(ticker_score) and ticker_score < threshold:
-                            exit_triggered = True
-                            exit_price = current_close
-                            exit_reason = "🟠 汰弱"
-                    except Exception:
-                        pass
-                elif trade['days_held'] >= self.max_hold_days:
-                    exit_triggered = True
-                    exit_price = current_close
-                    exit_reason = "⚪ 時間到期"
-
-                if exit_triggered:
-                    # 扣除賣出成本 + 滑價
-                    exit_price_with_slippage = exit_price * (1 - self.slippage)
-                    gross_revenue = trade['shares'] * exit_price_with_slippage * (1 - self.sell_cost)
-                    gross_cost_in = trade['actual_cost']
-                    gross_profit_pct = (gross_revenue - gross_cost_in) / gross_cost_in
-
-                    inst_action, inst_note = self._institutional_exit_action(
-                        ticker, i, trade, inst_flow_by_window,
-                        gross_profit_pct, exit_reason,
-                    )
-                    if inst_action == 'hold':
-                        trade['inst_exit_deferrals'] = trade.get('inst_exit_deferrals', 0) + 1
-                        trade['last_inst_score'] = inst_note.get('inst_score')
-                        continue
-
-                    partial_frac = 0.0
-                    if inst_action == 'partial':
-                        partial_frac = min(max(self.inst_partial_frac, 0.05), 0.95)
-
-                    exit_shares = trade['shares'] * (partial_frac if partial_frac else 1.0)
-                    exit_cost_in = trade['actual_cost'] * (partial_frac if partial_frac else 1.0)
-                    revenue = exit_shares * exit_price_with_slippage * (1 - self.sell_cost)
-                    capital += revenue
-
-                    # 計算含成本的真實報酬
-                    total_cost_in = exit_cost_in
-                    profit_pct = (revenue - total_cost_in) / total_cost_in
-                    record_reason = exit_reason
-                    if partial_frac:
-                        record_reason = f"{exit_reason} / 法人分批停利"
-                    elif inst_note:
-                        record_reason = f"{exit_reason} / 法人確認"
-
-                    trade_record = {
-                        'Ticker': ticker,
-                        'Entry_Date': trade['entry_date'].strftime('%Y-%m-%d'),
-                        'Exit_Date': date.strftime('%Y-%m-%d'),
-                        'Entry_Price': round(trade['entry_price'], 2),
-                        'Exit_Price': round(exit_price, 2),
-                        'Return_Pct': round(profit_pct, 4),
-                        'Reason': record_reason,
-                        'Days_Held': trade['days_held'],
-                        'TP_Price': round(trade['tp_price'], 2),
-                        'SL_Price': round(trade['sl_price'], 2),
-                        'Partial_Fraction': round(partial_frac, 4) if partial_frac else 1.0,
-                        'Inst_5D': inst_note.get('inst_5d'),
-                        'Inst_10D': inst_note.get('inst_10d'),
-                        'Inst_20D': inst_note.get('inst_20d'),
-                        'Inst_Score': inst_note.get('inst_score'),
-                        'Book': trade.get('book', 'satellite'),  # v9
-                        'Tiered_Scale': trade.get('tiered_scale', 1.0),  # v9
-                    }
-                    trades.append(trade_record)
-
-                    # 更新 per-stock 歷史（用於 blacklist）
-                    if ticker not in ticker_history:
-                        ticker_history[ticker] = []
-                    ticker_history[ticker].append(profit_pct)
-
-                    if partial_frac:
-                        trade['shares'] -= exit_shares
-                        trade['actual_cost'] -= exit_cost_in
-                        trade['inst_partial_taken'] = True
-                        trade['inst_exit_deferrals'] = trade.get('inst_exit_deferrals', 0) + 1
-                        trade['last_inst_score'] = inst_note.get('inst_score')
-                        if trade['shares'] > 1e-8 and trade['actual_cost'] > 0:
-                            continue
-
-                    exited_tickers.append(ticker)
-
-                    # === 連續停損追蹤 ===
-                    if '停損' in exit_reason:
-                        consec_sl_count += 1
-                        if consec_sl_count >= self.consec_loss_limit:
-                            cl_pause_counter = self.consec_loss_pause
-                            consec_sl_count = 0
-                    else:
-                        consec_sl_count = 0
-
-            # 移除已出場的股票
-            for t in exited_tickers:
-                del active_trades[t]
-
-            # ── Step 2: 計算當前總權益（用於 equity-based sizing） ──
-            current_equity = capital
-            for ticker, trade in active_trades.items():
-                close_val = close_df[ticker].iloc[i]
-                if not pd.isna(close_val):
-                    current_equity += trade['shares'] * close_val
+            # ── Step 1: 開盤前狀態（權益＝昨日收盤結算值，用於 sizing 與回撤卡） ──
+            current_equity = equity_curve[-1]['Equity'] if equity_curve else self.initial_capital
 
             # === 回撤竟日卡：權益距 peak 超過 N% 則暫停新倉 ===
             peak_equity = max(peak_equity, current_equity)
@@ -803,64 +666,10 @@ class EventDrivenBacktester:
             if current_dd < -effective_dd_pause and dd_pause_counter <= 0:
                 dd_pause_counter = self.dd_pause_days
 
-            # 暫停計數器遞減
             if dd_pause_counter > 0:
                 dd_pause_counter -= 1
-            if cl_pause_counter > 0:
-                cl_pause_counter -= 1
 
-            # ── Step 2.5: Regime Deleverage：大盤翻空後分段降曝險 ──
-            # ━━ FIX: 使用 t-1 大盤數據（避免同日 lookahead）━━
-            if self.regime_deleverage and market_ma60 is not None and active_trades:
-                try:
-                    prev_date = dates[i - 1]
-                    mkt_date = market_close.index.get_indexer([prev_date], method='ffill')[0]
-                    if mkt_date >= 0:
-                        mkt_val = market_close.iloc[mkt_date]
-                        mkt_ma = market_ma60.iloc[mkt_date]
-                        if not pd.isna(mkt_val) and not pd.isna(mkt_ma):
-                            if mkt_val < mkt_ma:
-                                regime_below_count += 1
-                            else:
-                                regime_below_count = 0
-
-                            # Stage 1: 連續 2 天 < 60MA → 平掉虧損超過 -3% 的部位
-                            if regime_below_count >= 2:
-                                delev_tickers = []
-                                for ticker, trade in active_trades.items():
-                                    cur_price = close_df[ticker].iloc[i]
-                                    if pd.isna(cur_price):
-                                        continue
-                                    unrealized = (cur_price / trade['entry_price']) - 1
-                                    if unrealized < -0.03:
-                                        # 強制出場：用當日收盤價
-                                        exit_price_dv = cur_price * (1 - self.slippage)
-                                        revenue = trade['shares'] * exit_price_dv * (1 - self.sell_cost)
-                                        capital += revenue
-                                        profit_pct = (exit_price_dv * (1 - self.sell_cost)) / \
-                                                     (trade['entry_price'] * (1 + self.buy_cost)) - 1
-                                        trades.append({
-                                            'Ticker': ticker,
-                                            'Entry_Date': trade['entry_date'],
-                                            'Exit_Date': date,
-                                            'Entry_Price': trade['entry_price'],
-                                            'Exit_Price': cur_price,
-                                            'Return_Pct': profit_pct,
-                                            'Days_Held': trade['days_held'],
-                                            'Reason': '🟠 Regime降曝',
-                                            'TP_Price': trade['tp_price'],
-                                            'SL_Price': trade['sl_price'],
-                                        })
-                                        delev_tickers.append(ticker)
-                                        if ticker not in ticker_history:
-                                            ticker_history[ticker] = []
-                                        ticker_history[ticker].append(profit_pct)
-                                for t in delev_tickers:
-                                    del active_trades[t]
-                except Exception:
-                    pass
-
-            # ── Step 2.6: v9 資金輪動（高波動→Core / 回落→Core獲利了結回流Sat）──
+            # ── Step 1.5: v9 資金輪動訊號（只用到昨日為止的權益；減碼賣出在 Step 5 收盤執行）──
             self._daily_rotation = {
                 'core_rotation_boost': 1.0,
                 'sat_rotation_boost': 1.0,
@@ -871,6 +680,7 @@ class EventDrivenBacktester:
                 'vol_regime': 'normal',
             }
             self._daily_sat_trade_scale = 1.0
+            close_trims = []  # (book, 減碼比例, 最低獲利, 原因)
             if self.hybrid_tiered and len(equity_curve) >= 60:
                 try:
                     from strategy.portfolio_vol_target import PortfolioVolatilityTarget, VolTargetConfig
@@ -917,71 +727,38 @@ class EventDrivenBacktester:
                     self._last_fvol = fvol
                     self._last_dd_pause_pct = scales.get('dd_pause_pct', self.dd_pause_pct)
 
-                    def _trim_book_alpha(book, trim_frac, min_pnl, reason):
-                        nonlocal capital
-                        for ticker, trade in list(active_trades.items()):
-                            if trade.get('book') != book:
-                                continue
-                            cur = close_df[ticker].iloc[i] if ticker in close_df.columns else np.nan
-                            if pd.isna(cur) or cur <= 0:
-                                continue
-                            unrealized = (cur / trade['entry_price']) - 1
-                            if unrealized < min_pnl:
-                                continue
-                            shares_sell = int(trade['shares'] * trim_frac)
-                            if shares_sell <= 0:
-                                continue
-                            exit_px = cur * (1 - self.slippage)
-                            revenue = shares_sell * exit_px * (1 - self.sell_cost)
-                            capital += revenue
-                            cost_basis = trade['actual_cost'] * (shares_sell / trade['shares'])
-                            profit_pct = (revenue - cost_basis) / cost_basis if cost_basis > 0 else 0
-                            trade['shares'] -= shares_sell
-                            trade['actual_cost'] -= cost_basis
-                            trades.append({
-                                'Ticker': ticker,
-                                'Entry_Date': trade['entry_date'].strftime('%Y-%m-%d'),
-                                'Exit_Date': date.strftime('%Y-%m-%d'),
-                                'Entry_Price': round(trade['entry_price'], 2),
-                                'Exit_Price': round(cur, 2),
-                                'Return_Pct': round(profit_pct, 4),
-                                'Reason': reason,
-                                'Days_Held': trade['days_held'],
-                                'TP_Price': round(trade['tp_price'], 2),
-                                'SL_Price': round(trade['sl_price'], 2),
-                                'Book': book,
-                                'Tiered_Scale': 1.0,
-                            })
-
                     # regime 條件式放行：確認強多頭（0050 > MA60 且 > MA20，且 vol regime
                     # 正常）時，抑制「核心獲利了結回流 Sat」與冷卻續砍，讓核心贏家在多頭續抱。
                     # 危機側（波動升破→Sat 回流 Core / freeze / stress）完全不動。
                     if self._daily_rotation.get('rotate_sat_profits_to_core', 0) >= 1.0:
-                        _trim_book_alpha(
+                        close_trims.append((
                             'satellite',
                             self.sat_alpha_trim_frac,
                             self.sat_alpha_trim_min_pnl,
                             '🟠 輪動至Core(波動升破)',
-                        )
+                        ))
                     if self._daily_rotation.get('rotate_core_profits_to_sat', 0) >= 1.0:
-                        _trim_book_alpha(
+                        close_trims.append((
                             'core',
                             self.core_alpha_trim_frac,
                             self.core_alpha_trim_min_pnl,
                             '🔵 輪動回Sat(波動回落)',
-                        )
+                        ))
                     elif self._cooling_days_left > 0:
-                        _trim_book_alpha(
+                        close_trims.append((
                             'core',
                             0.20,
                             0.04,
                             '🔵 輪動回Sat(冷卻續跑)',
-                        )
+                        ))
                 except Exception:
                     pass
 
-            # ── Step 3: 處理今日進場（根據昨日收盤信號，今日 open 進場） ──
+            # ── Step 2: 處理今日進場（根據昨日收盤信號，今日 open 進場） ──
             entry_allowed = (dd_pause_counter <= 0 and cl_pause_counter <= 0)
+            held_at_open = list(active_trades)
+            regime_ok, regime_scale, candidates, selected = True, 1.0, [], []
+            plan_orders, plan_skips = [], {}  # 只有次日計畫會用到
 
             if len(active_trades) < max_positions and entry_allowed:
                 # ── Regime Filter + Graduated Exposure ──
@@ -1087,6 +864,14 @@ class EventDrivenBacktester:
                             regime_scale * boost_mult,
                         )
 
+                # Dynamic gap filter: 強勢 regime 放寬到 2.0 ATR
+                eff_gap_limit = self.gap_filter_atr
+                if self.dynamic_gap_filter:
+                    if regime_scale >= 1.0:
+                        eff_gap_limit = 2.0
+                    elif regime_scale >= 0.7:
+                        eff_gap_limit = 1.8
+
                 candidates = []
                 if regime_ok:
                     # ── 動量策略（正常模式） ──
@@ -1120,13 +905,6 @@ class EventDrivenBacktester:
                             atr_val = atr[ticker].iloc[i - 1] if i - 1 >= 0 else np.nan
                             if not pd.isna(atr_val) and atr_val > 0:
                                 gap = abs(entry_price - prev_close)
-                                # Dynamic gap filter: 強勢 regime 放寬到 2.0 ATR
-                                eff_gap_limit = self.gap_filter_atr
-                                if self.dynamic_gap_filter:
-                                    if regime_scale >= 1.0:
-                                        eff_gap_limit = 2.0
-                                    elif regime_scale >= 0.7:
-                                        eff_gap_limit = 1.8
                                 if gap > eff_gap_limit * atr_val:
                                     continue
 
@@ -1383,11 +1161,12 @@ class EventDrivenBacktester:
                     if self.max_portfolio_heat < 1.0 and active_trades:
                         heat = 0
                         for t_ticker, t_trade in active_trades.items():
-                            t_price = close_df[t_ticker].iloc[i] if not pd.isna(close_df[t_ticker].iloc[i]) else t_trade['entry_price']
+                            t_price = close_df[t_ticker].iloc[i - 1] if not pd.isna(close_df[t_ticker].iloc[i - 1]) else t_trade['entry_price']
                             risk_per_share = max(0, t_price - t_trade['sl_price'])
                             heat += t_trade['shares'] * risk_per_share
                         heat_pct = heat / current_equity if current_equity > 0 else 0
                         if heat_pct >= self.max_portfolio_heat:
+                            plan_skips[ticker] = 'heat_cap'
                             continue  # 組合熱度已滿，跳過新進場
 
                     # 滑價模型：買入時價格略高
@@ -1424,6 +1203,7 @@ class EventDrivenBacktester:
                     book = 'core' if ticker in self.core_tickers else 'satellite'
                     if (self.hybrid_tiered and book == 'satellite'
                             and (self._daily_rotation or {}).get('sat_entry_freeze', 0) >= 1.0):
+                        plan_skips[ticker] = 'satellite_freeze'
                         continue
 
                     effective_pos_size = self.position_size * rank_weight * regime_scale * gap_scale * batch_scale
@@ -1491,6 +1271,11 @@ class EventDrivenBacktester:
 
                     actual_cost = trade_amount * (1 + self.buy_cost)  # 含買入手續費
 
+                    if i == plan_idx and not trade_amount > 0:
+                        plan_skips[ticker] = 'zero_size'  # 例：VIX 28~33 時部位乘數為 0
+                        continue
+                    if capital < actual_cost:
+                        plan_skips[ticker] = 'no_cash'
                     if capital >= actual_cost:
                         shares = trade_amount / actual_entry
 
@@ -1519,9 +1304,22 @@ class EventDrivenBacktester:
                                 'reason': 'low_wr_rr_gate',
                                 **reject_info,
                             })
+                            plan_skips[ticker] = 'low_wr_rr_gate'
                             continue
 
                         capital -= actual_cost
+                        if i == plan_idx:
+                            signal_atr = (atr[ticker].iloc[i - 1]
+                                          if atr is not None and ticker in atr.columns else np.nan)
+                            plan_orders.append({
+                                'ticker': ticker,
+                                'score': float(score),
+                                'reference_close': float(entry_price),
+                                'position_pct': trade_amount / current_equity,
+                                'atr': float(signal_atr),
+                                'max_gap': (float(eff_gap_limit * signal_atr)
+                                            if self.gap_filter_atr > 0 and signal_atr > 0 else None),
+                            })
 
                         active_trades[ticker] = {
                             'shares': shares,
@@ -1541,7 +1339,300 @@ class EventDrivenBacktester:
                             'tiered_scale': round(tiered_scale, 4),  # v9
                         }
 
-            # ── Step 4: 結算今日總權益（現金 + 所有持倉市值） ──
+            if i == plan_idx:
+                if plan_orders:
+                    block_reason = None
+                elif dd_pause_counter > 0:
+                    block_reason = 'drawdown_pause'
+                elif cl_pause_counter > 0:
+                    block_reason = 'consecutive_loss_pause'
+                elif len(held_at_open) >= max_positions:
+                    block_reason = 'no_free_slot'
+                elif not regime_ok:
+                    block_reason = 'regime_off'
+                elif not candidates:
+                    block_reason = 'no_candidate'
+                elif plan_skips:
+                    block_reason = next(iter(plan_skips.values()))
+                else:
+                    block_reason = 'correlation_or_sector_cap'
+                self.next_session_plan = {
+                    'signal_date': dates[i - 1],
+                    'orders': plan_orders,
+                    'block_reason': block_reason,
+                    # 暫停或滿倉時不會評估大盤，不可回報成 1.0（看起來像「可全力進場」）
+                    'regime_scale': (None if not entry_allowed or len(held_at_open) >= max_positions
+                                     else float(regime_scale) if regime_ok else 0.0),
+                    'held': held_at_open,
+                    'max_positions': max_positions,
+                    'skipped': plan_skips,
+                }
+                break
+
+            # ── Step 3: 處理持倉的出場判定（根據今日盤中高低價；今日新倉次日起才判定） ──
+            exited_tickers = []
+            for ticker, trade in active_trades.items():
+                if trade['entry_date'] == date:
+                    continue
+                trade['days_held'] += 1
+                if not is_tradable_bar(ticker, i):
+                    continue
+
+                current_high = high_df[ticker].iloc[i]
+                current_low = low_df[ticker].iloc[i]
+                current_close = close_df[ticker].iloc[i]
+
+                if pd.isna(current_close):
+                    continue
+
+                # 更新移動停利追蹤價（每日盤中最高價）
+                if not pd.isna(current_high):
+                    trade['highest_since_entry'] = max(
+                        trade['highest_since_entry'], current_high
+                    )
+
+                    # 動態調整 trailing stop level
+                    if self.trailing_stop and trade.get('atr_at_entry', 0) > 0:
+                        trailing_sl = (trade['highest_since_entry']
+                                       - trade['atr_at_entry'] * self.trailing_atr_mult)
+                        # trailing SL 只能往上調，不能往下
+                        trade['sl_price'] = max(trade['sl_price'], trailing_sl)
+
+                    # ── Breakeven Stop：獲利超過 breakeven_pct 後將 SL 移至成本價 ──
+                    if (self.breakeven_pct > 0
+                            and not trade.get('breakeven_activated', False)):
+                        unrealized = (current_high / trade['entry_price']) - 1
+                        if unrealized >= self.breakeven_pct:
+                            be_price = trade['entry_price']  # 成本價
+                            trade['sl_price'] = max(trade['sl_price'], be_price)
+                            trade['breakeven_activated'] = True
+
+                exit_triggered = False
+                exit_price = 0
+                exit_reason = ""
+                current_open = open_df[ticker].iloc[i] if ticker in open_df.columns else np.nan
+
+                # 優先檢查停損 / trailing stop（保守回測法）
+                # Gap-aware fill: 若開盤已穿越停損，成交價 = min(stop, open)
+                if current_low <= trade['sl_price']:
+                    exit_triggered = True
+                    if not pd.isna(current_open) and current_open < trade['sl_price']:
+                        exit_price = current_open  # gap down: 成交在開盤價
+                    else:
+                        exit_price = trade['sl_price']
+                    # 區分初始停損 vs trailing stop 觸發
+                    if (self.trailing_stop
+                            and trade['sl_price'] > trade['initial_sl_price']):
+                        exit_reason = "🟡 移動停利"
+                    else:
+                        exit_reason = "🔴 停損"
+                elif (not self.trailing_stop) and current_high >= trade['tp_price']:
+                    # Gap-aware fill: 若開盤已穿越停利，成交價 = max(tp, open)
+                    exit_triggered = True
+                    if not pd.isna(current_open) and current_open > trade['tp_price']:
+                        exit_price = current_open  # gap up: 成交在開盤價（更有利）
+                    else:
+                        exit_price = trade['tp_price']
+                    exit_reason = "🟢 停利"
+                elif (self.mid_hold_review
+                      and 10 <= trade['days_held'] <= 14
+                      and current_close < trade['entry_price']):
+                    # Mid-hold review: 持有 10-14 天仍虧損，且動量已衰退→提早出場
+                    try:
+                        ticker_score = total_score[ticker].iloc[i - 1] if i - 1 >= 0 else np.nan
+                        if not pd.isna(ticker_score) and ticker_score < threshold:
+                            exit_triggered = True
+                            exit_price = current_close
+                            exit_reason = "🟠 汰弱"
+                    except Exception:
+                        pass
+                elif trade['days_held'] >= self.max_hold_days:
+                    exit_triggered = True
+                    exit_price = current_close
+                    exit_reason = "⚪ 時間到期"
+
+                if exit_triggered:
+                    # 扣除賣出成本 + 滑價
+                    exit_price_with_slippage = exit_price * (1 - self.slippage)
+                    gross_revenue = trade['shares'] * exit_price_with_slippage * (1 - self.sell_cost)
+                    gross_cost_in = trade['actual_cost']
+                    gross_profit_pct = (gross_revenue - gross_cost_in) / gross_cost_in
+
+                    inst_action, inst_note = self._institutional_exit_action(
+                        ticker, i, trade, inst_flow_by_window,
+                        gross_profit_pct, exit_reason,
+                    )
+                    if inst_action == 'hold':
+                        trade['inst_exit_deferrals'] = trade.get('inst_exit_deferrals', 0) + 1
+                        trade['last_inst_score'] = inst_note.get('inst_score')
+                        continue
+
+                    partial_frac = 0.0
+                    if inst_action == 'partial':
+                        partial_frac = min(max(self.inst_partial_frac, 0.05), 0.95)
+
+                    exit_shares = trade['shares'] * (partial_frac if partial_frac else 1.0)
+                    exit_cost_in = trade['actual_cost'] * (partial_frac if partial_frac else 1.0)
+                    revenue = exit_shares * exit_price_with_slippage * (1 - self.sell_cost)
+                    capital += revenue
+
+                    # 計算含成本的真實報酬
+                    total_cost_in = exit_cost_in
+                    profit_pct = (revenue - total_cost_in) / total_cost_in
+                    record_reason = exit_reason
+                    if partial_frac:
+                        record_reason = f"{exit_reason} / 法人分批停利"
+                    elif inst_note:
+                        record_reason = f"{exit_reason} / 法人確認"
+
+                    trade_record = {
+                        'Ticker': ticker,
+                        'Entry_Date': trade['entry_date'].strftime('%Y-%m-%d'),
+                        'Exit_Date': date.strftime('%Y-%m-%d'),
+                        'Entry_Price': round(trade['entry_price'], 2),
+                        'Exit_Price': round(exit_price, 2),
+                        'Return_Pct': round(profit_pct, 4),
+                        'Reason': record_reason,
+                        'Days_Held': trade['days_held'],
+                        'TP_Price': round(trade['tp_price'], 2),
+                        'SL_Price': round(trade['sl_price'], 2),
+                        'Partial_Fraction': round(partial_frac, 4) if partial_frac else 1.0,
+                        'Inst_5D': inst_note.get('inst_5d'),
+                        'Inst_10D': inst_note.get('inst_10d'),
+                        'Inst_20D': inst_note.get('inst_20d'),
+                        'Inst_Score': inst_note.get('inst_score'),
+                        'Book': trade.get('book', 'satellite'),  # v9
+                        'Tiered_Scale': trade.get('tiered_scale', 1.0),  # v9
+                    }
+                    trades.append(trade_record)
+
+                    # 更新 per-stock 歷史（用於 blacklist）
+                    if ticker not in ticker_history:
+                        ticker_history[ticker] = []
+                    ticker_history[ticker].append(profit_pct)
+
+                    if partial_frac:
+                        trade['shares'] -= exit_shares
+                        trade['actual_cost'] -= exit_cost_in
+                        trade['inst_partial_taken'] = True
+                        trade['inst_exit_deferrals'] = trade.get('inst_exit_deferrals', 0) + 1
+                        trade['last_inst_score'] = inst_note.get('inst_score')
+                        if trade['shares'] > 1e-8 and trade['actual_cost'] > 0:
+                            continue
+
+                    exited_tickers.append(ticker)
+
+                    # === 連續停損追蹤 ===
+                    if '停損' in exit_reason:
+                        consec_sl_count += 1
+                        if consec_sl_count >= self.consec_loss_limit:
+                            cl_pause_counter = self.consec_loss_pause
+                            consec_sl_count = 0
+                    else:
+                        consec_sl_count = 0
+
+            # 移除已出場的股票
+            for t in exited_tickers:
+                del active_trades[t]
+
+            # 連損卡在當日出場後才遞減；下一次進場檢查是明日開盤
+            if cl_pause_counter > 0:
+                cl_pause_counter -= 1
+
+            # ── Step 4: Regime Deleverage：大盤翻空後分段降曝險 ──
+            # ━━ FIX: 使用 t-1 大盤數據（避免同日 lookahead）━━
+            if self.regime_deleverage and market_ma60 is not None and active_trades:
+                try:
+                    prev_date = dates[i - 1]
+                    mkt_date = market_close.index.get_indexer([prev_date], method='ffill')[0]
+                    if mkt_date >= 0:
+                        mkt_val = market_close.iloc[mkt_date]
+                        mkt_ma = market_ma60.iloc[mkt_date]
+                        if not pd.isna(mkt_val) and not pd.isna(mkt_ma):
+                            if mkt_val < mkt_ma:
+                                regime_below_count += 1
+                            else:
+                                regime_below_count = 0
+
+                            # Stage 1: 連續 2 天 < 60MA → 平掉虧損超過 -3% 的部位
+                            if regime_below_count >= 2:
+                                delev_tickers = []
+                                for ticker, trade in active_trades.items():
+                                    if trade['entry_date'] == date:
+                                        continue
+                                    cur_price = close_df[ticker].iloc[i]
+                                    if pd.isna(cur_price):
+                                        continue
+                                    unrealized = (cur_price / trade['entry_price']) - 1
+                                    if unrealized < -0.03:
+                                        # 強制出場：用當日收盤價
+                                        exit_price_dv = cur_price * (1 - self.slippage)
+                                        revenue = trade['shares'] * exit_price_dv * (1 - self.sell_cost)
+                                        capital += revenue
+                                        profit_pct = (exit_price_dv * (1 - self.sell_cost)) / \
+                                                     (trade['entry_price'] * (1 + self.buy_cost)) - 1
+                                        trades.append({
+                                            'Ticker': ticker,
+                                            'Entry_Date': trade['entry_date'],
+                                            'Exit_Date': date,
+                                            'Entry_Price': trade['entry_price'],
+                                            'Exit_Price': cur_price,
+                                            'Return_Pct': profit_pct,
+                                            'Days_Held': trade['days_held'],
+                                            'Reason': '🟠 Regime降曝',
+                                            'TP_Price': trade['tp_price'],
+                                            'SL_Price': trade['sl_price'],
+                                        })
+                                        delev_tickers.append(ticker)
+                                        if ticker not in ticker_history:
+                                            ticker_history[ticker] = []
+                                        ticker_history[ticker].append(profit_pct)
+                                for t in delev_tickers:
+                                    del active_trades[t]
+                except Exception:
+                    pass
+
+            # ── Step 5: v9 輪動減碼（收盤價賣出，資金次日才可用） ──
+            def _trim_book_alpha(book, trim_frac, min_pnl, reason):
+                nonlocal capital
+                for ticker, trade in list(active_trades.items()):
+                    if trade.get('book') != book or trade['entry_date'] == date:
+                        continue
+                    cur = close_df[ticker].iloc[i] if ticker in close_df.columns else np.nan
+                    if pd.isna(cur) or cur <= 0:
+                        continue
+                    unrealized = (cur / trade['entry_price']) - 1
+                    if unrealized < min_pnl:
+                        continue
+                    shares_sell = int(trade['shares'] * trim_frac)
+                    if shares_sell <= 0:
+                        continue
+                    exit_px = cur * (1 - self.slippage)
+                    revenue = shares_sell * exit_px * (1 - self.sell_cost)
+                    capital += revenue
+                    cost_basis = trade['actual_cost'] * (shares_sell / trade['shares'])
+                    profit_pct = (revenue - cost_basis) / cost_basis if cost_basis > 0 else 0
+                    trade['shares'] -= shares_sell
+                    trade['actual_cost'] -= cost_basis
+                    trades.append({
+                        'Ticker': ticker,
+                        'Entry_Date': trade['entry_date'].strftime('%Y-%m-%d'),
+                        'Exit_Date': date.strftime('%Y-%m-%d'),
+                        'Entry_Price': round(trade['entry_price'], 2),
+                        'Exit_Price': round(cur, 2),
+                        'Return_Pct': round(profit_pct, 4),
+                        'Reason': reason,
+                        'Days_Held': trade['days_held'],
+                        'TP_Price': round(trade['tp_price'], 2),
+                        'SL_Price': round(trade['sl_price'], 2),
+                        'Book': book,
+                        'Tiered_Scale': 1.0,
+                    })
+
+            for trim_args in close_trims:
+                _trim_book_alpha(*trim_args)
+
+            # ── Step 6: 結算今日總權益（現金 + 所有持倉市值） ──
             today_equity = capital
             for ticker, trade in active_trades.items():
                 close_val = close_df[ticker].iloc[i]

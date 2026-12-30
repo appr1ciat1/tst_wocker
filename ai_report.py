@@ -262,11 +262,52 @@ def _build_tiered_dashboard_html(tiered_scales_log, config):
         return ""
 
 
+# 引擎計畫的原因代碼 → 報表文字（backtester.next_session_plan 的 block_reason / skipped）
+PLAN_REASONS = {
+    'drawdown_pause': '策略帳戶回撤過大，暫停新倉',
+    'consecutive_loss_pause': '連續停損，暫停新倉',
+    'no_free_slot': '持倉已滿，沒有名額',
+    'regime_off': '大盤趨勢轉弱，停止進場',
+    'no_candidate': '沒有股票通過進場條件',
+    'correlation_or_sector_cap': '候選股與持倉過度相關或板塊已滿',
+    'zero_size': '波動風控把部位降為 0',
+    'no_cash': '可用現金不足',
+    'heat_cap': '組合總風險已達上限',
+    'satellite_freeze': '高波動期間暫停衛星部位進場',
+    'low_wr_rr_gate': '風險報酬比不足',
+    'invalid_data': '入選股資料異常，已剔除',
+}
+
+
+def split_by_plan(candidates, plan):
+    """把報表候選股分成「引擎次日會買的」與「其他候選（附未入選原因）」。
+
+    唯一的下單依據是引擎計畫：regime、breadth、名額、已持有、暫停、相關性與部位大小
+    都已在回測的同一段程式套用過。這裡不可再自行用分數挑股票。
+    回傳 (selected, not_selected)：
+      selected     = [(ticker, score, close, 計畫中的訂單 dict), ...]（依引擎順序）
+      not_selected = [(ticker, score, close, 原因), ...]
+    """
+    if plan is None:
+        raise RuntimeError('缺少 next_session_plan，拒絕產單（不可退回只看分數的 Top-K）')
+    selected = [(o['ticker'], o['score'], o['reference_close'], o) for o in plan['orders']]
+    chosen, held = {o['ticker'] for o in plan['orders']}, set(plan['held'])
+    default = PLAN_REASONS.get(plan['block_reason'], '排名或風控條件未入選')
+    not_selected = []
+    for t, score, p in candidates:
+        if t in chosen:
+            continue
+        reason = '策略已持有' if t in held else PLAN_REASONS.get(plan['skipped'].get(t), default)
+        not_selected.append((t, score, p, reason))
+    return selected, not_selected
+
+
 def generate_report(trades_df, equity_df, total_score, close_df, config,
                     metrics, benchmark_equity=None, ew_equity=None,
                     benchmark2_equity=None,
                     high_df=None, low_df=None, show_inst=True,
-                    tiered_scales_log=None, allowed_tickers=None):
+                    tiered_scales_log=None, allowed_tickers=None,
+                    next_session_plan=None):
     """
     產出 AI 交易計畫 HTML 報表與資金曲線圖（v2 完整版）。
 
@@ -274,6 +315,8 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
     ----------
     high_df, low_df : pd.DataFrame, optional
         最高/最低價矩陣，用於精確 ATR 計算（對齊回測引擎）。
+    next_session_plan : dict
+        EventDrivenBacktester.run(plan_next_session=True) 產生的次日計畫，訂單的唯一來源。
     """
     print("📊 產出 AI 交易計畫與績效報表...")
 
@@ -401,8 +444,10 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
                 'total_return': t['Return_Pct'].sum() * 100,
             }
 
-    # === 今日交易計畫（嚴格對齊回測引擎的選股邏輯） ===
+    # === 今日交易計畫（買什麼、買多少由回測引擎決定；這裡只負責呈現） ===
     latest_date = total_score.index[-1]
+    if next_session_plan is not None and next_session_plan['signal_date'] != latest_date:
+        raise RuntimeError(f"計畫訊號日 {next_session_plan['signal_date']} 與報表 {latest_date} 不一致")
     today_scores = total_score.loc[latest_date].dropna().sort_values(ascending=False)
     threshold = config.get('threshold', 2.0)
     ma_period = 60  # 對齊回測中的 MA 期數
@@ -425,14 +470,13 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
         else:
             filtered_out.append((ticker, score, price, '評分不足'))
 
-    # Step 2: 嚴格取 Top-K（對齊回測邏輯）
-    selected = candidates[:top_k]
-    not_selected = candidates[top_k:]
+    # Step 2: 依引擎的次日計畫分出買單與未入選候選
+    selected, not_selected = split_by_plan(candidates, next_session_plan)
 
     trading_plan_rows = ""
 
     # 籌碼 + 新聞標注（always on）
-    all_tickers = [t for t, _, _ in selected] + [t for t, _, _ in not_selected[:5]]
+    all_tickers = [c[0] for c in selected] + [c[0] for c in not_selected[:5]]
     inst_data = {}
     news_data = {}
     try:
@@ -445,7 +489,7 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
     except Exception as e:
         alert(f"新聞情緒抓取失敗，報表新聞欄將顯示「中性」: {e}")
         news_data = {}
-    no_inst = [t for t, _, _ in selected if not inst_data.get(t)]
+    no_inst = [t for t, _, _, _ in selected if not inst_data.get(t)]
     if selected and no_inst:
         # 籌碼來源涵蓋所有上市櫃股票；入選股查無資料通常代表代號錯誤或資料源異常
         alert(f"{len(no_inst)}/{len(selected)} 檔入選股查無籌碼資料: {', '.join(no_inst)}")
@@ -455,8 +499,9 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
 
     # 顯示 Top-K 建議買進
     orders = []
-    for rank, (ticker, score, price) in enumerate(selected, 1):
+    for rank, (ticker, score, price, planned) in enumerate(selected, 1):
         order_valid = True
+        max_gap = planned['max_gap']
         time_exit = get_next_n_trading_days(latest_date, max_hold_days)
 
         # 訊號日必須有真實成交 bar（High/Low）。Close 經過 ffill，不能當作依據。
@@ -513,6 +558,9 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
                     f'<br><b>最晚出場:</b> {time_exit}')
 
         if order_valid:
+            plan += f'<br><b>部位:</b> {planned["position_pct"]*100:.1f}%'
+            if max_gap:
+                plan += f'<br><b>開盤超出此範圍則取消:</b> {price - max_gap:.1f} ~ {price + max_gap:.1f}'
             # 操作狀態只顯示燈號（避免法律疑慮，不寫中文）；data-sig 給下游解析器辨識買單
             status = f'<span data-sig="buy" style="color:#00ff00; font-weight:bold;">🟢 #{rank}</span>'
         else:
@@ -567,6 +615,9 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
                 'sl_price': round(float(sl_price), 4),
                 'max_hold_days': int(max_hold_days),
                 'time_exit': time_exit,
+                'position_pct': round(float(planned['position_pct']), 4),
+                'cancel_if_open_below': round(float(price - max_gap), 4) if max_gap else None,
+                'cancel_if_open_above': round(float(price + max_gap), 4) if max_gap else None,
                 'model_version': strategy_version,
             })
 
@@ -574,8 +625,21 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
     validate_orders(orders, allowed_tickers, high_df=high_df, low_df=low_df,
                     latest_date=latest_date)
 
-    # 顯示未被選入的候選（排名 > Top-K）
-    for ticker, score, price in not_selected[:5]:
+    # 沒有訂單時必須說明原因，不可留白（留白分不出「風控擋下」與「程式壞掉」）
+    no_order_reason = None
+    plan_note_html = ''
+    if not orders:
+        code = next_session_plan['block_reason'] or 'invalid_data'
+        no_order_reason = PLAN_REASONS.get(code, code)
+        plan_note_html = (
+            '<div style="background:#1e293b;border-left:4px solid #ffab00;padding:12px 16px;'
+            'margin:12px 0;border-radius:8px;color:#cbd5e1;">'
+            f'<b>次一交易日沒有新倉：</b>{no_order_reason}'
+            f'（目前策略持倉 {len(next_session_plan["held"])}/{next_session_plan["max_positions"]}）</div>')
+        print(f"   ⏸️ 次一交易日沒有新倉：{no_order_reason}")
+
+    # 顯示未入選的候選與原因
+    for ticker, score, price, skip_reason in not_selected[:5]:
         status = '<span data-sig="cand" style="color:#ffab00">🟡</span>'
         ss = stock_stats.get(ticker, None)
         hist_badge = '<span style="font-size:0.72rem; color:#555;">-</span>'
@@ -595,7 +659,7 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
 
         trading_plan_rows += (
             f'<tr style="opacity:0.6"><td>{ticker}</td><td>{score:.2f}</td>'
-            f'<td>{price:.1f}</td><td>{status}</td><td>-</td>'
+            f'<td>{price:.1f}</td><td>{status}</td><td>{skip_reason}</td>'
             f'<td>{hist_badge}</td>{inst_badge}</tr>\n'
         )
 
@@ -1399,6 +1463,7 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
         信號基於昨日收盤產生，建議於明日開盤價附近掛單進場。
         {f'最晚出場日使用 XTAI 交易日曆計算' if HAS_EXCHANGE_CAL else '最晚出場日為近似值（未安裝 exchange_calendars）'}
     </p>
+{plan_note_html}
     <table>
         <thead>
             <tr>
@@ -1534,6 +1599,14 @@ def generate_report(trades_df, equity_df, total_score, close_df, config,
         'universe': sorted(str(t) for t in allowed_tickers) if allowed_tickers is not None else None,
         'validated': True,
         'data_gap_fills': [g for g in config.get('data_gap_fills', []) if g.get('status') != 'closed'],
+        # 風控狀態：orders 為空時，下游據此顯示原因（而不是誤以為資料缺漏）
+        'plan': {
+            'no_order_reason': no_order_reason,
+            'block_reason': next_session_plan['block_reason'],
+            'regime_scale': next_session_plan['regime_scale'],
+            'held': next_session_plan['held'],
+            'max_positions': next_session_plan['max_positions'],
+        },
         'orders': orders,
     }
     with open(f'artifacts/orders_{date_str}.json', 'w', encoding='utf-8') as f:
@@ -2283,6 +2356,7 @@ def main():
         vol_df=vol_df,
         universe_mask=universe_mask,
         inst_flow_by_window=inst_flow_by_window,
+        plan_next_session=True,
     )
 
     report_equity_df, report_trades_df = slice_evaluation_window(
@@ -2347,7 +2421,8 @@ def main():
                     high_df=high_df, low_df=low_df,
                     show_inst=args.show_inst,
                     tiered_scales_log=tiered_scales_log,
-                    allowed_tickers=tickers)
+                    allowed_tickers=tickers,
+                    next_session_plan=backtester.next_session_plan)
     if args.archive_label and args.end_date is None:
         try:   # 封存失敗不可拖垮當日報表與訂單：只發警告
             archive_run(args.archive_label, close_df, open_df, high_df, low_df, vol_df)
