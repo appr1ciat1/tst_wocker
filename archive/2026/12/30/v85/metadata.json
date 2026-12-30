@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-30T09:34:27.955600",
+  "created_at": "2026-12-30T14:32:04.446632",
   "strategy_version": "v8.5",
-  "git_sha": "e0e0ba3246c71001b3dac6307ccc38291c44bab9",
+  "git_sha": "227000b69ae0901cf8a0b9146787ff54b38e3500",
   "report_date": "2026-12-30",
   "config": {
     "tp_pct": 0.15,
@@ -39,7 +39,7 @@
         "status": "filled",
         "n_filled": 113,
         "n_active": 114,
-        "one_sided": 5,
+        "one_sided": 0,
         "missing": [],
         "rejected": [],
         "sources": {
@@ -134,14 +134,14 @@
     ]
   },
   "metrics": {
-    "total_return": 5.750270802951716,
-    "ann_return": 0.29153218119620705,
-    "sharpe": 1.117055101682143,
-    "geometric_sharpe": 1.1236910550651655,
-    "sortino": 1.3723166407391314,
-    "calmar": 0.7113568828578891,
-    "max_drawdown_pct": -0.4098254873488695,
-    "total_trades": 1005
+    "total_return": 5.089617223953398,
+    "ann_return": 0.27383311631358986,
+    "sharpe": 1.1212338553518495,
+    "geometric_sharpe": 1.1299903338740949,
+    "sortino": 1.3741596873299167,
+    "calmar": 0.7710922625184865,
+    "max_drawdown_pct": -0.3551236727745337,
+    "total_trades": 924
   },
   "artifacts": {
     "equity": "artifacts/equity_20261230.csv",

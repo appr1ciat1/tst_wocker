@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "signal_date": "2026-12-30",
-  "generated_at": "2026-12-30T09:34:27",
+  "generated_at": "2026-12-30T14:32:04",
   "model_version": "v8.5",
   "universe": [
     "1101",
@@ -142,7 +142,7 @@
       "status": "filled",
       "n_filled": 113,
       "n_active": 114,
-      "one_sided": 5,
+      "one_sided": 0,
       "missing": [],
       "rejected": [],
       "sources": {
@@ -180,118 +180,12 @@
       "reason": null
     }
   ],
-  "orders": [
-    {
-      "signal_date": "2026-12-30",
-      "execution_date": "2026-12-31",
-      "ticker": "3529",
-      "side": "buy",
-      "rank": 1,
-      "score": 4.0,
-      "model_entry_ref": "next_open",
-      "reference_close": 3980.0,
-      "limit_price": 3980.0,
-      "tp_price": 5217.0,
-      "sl_price": 3052.25,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-28",
-      "model_version": "v8.5"
-    },
-    {
-      "signal_date": "2026-12-30",
-      "execution_date": "2026-12-31",
-      "ticker": "2395",
-      "side": "buy",
-      "rank": 2,
-      "score": 3.9,
-      "model_entry_ref": "next_open",
-      "reference_close": 805.0,
-      "limit_price": 805.0,
-      "tp_price": 990.6,
-      "sl_price": 665.8,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-28",
-      "model_version": "v8.5"
-    },
-    {
-      "signal_date": "2026-12-30",
-      "execution_date": "2026-12-31",
-      "ticker": "6285",
-      "side": "buy",
-      "rank": 3,
-      "score": 3.8667,
-      "model_entry_ref": "next_open",
-      "reference_close": 271.5,
-      "limit_price": 271.5,
-      "tp_price": 347.6,
-      "sl_price": 214.425,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-28",
-      "model_version": "v8.5"
-    },
-    {
-      "signal_date": "2026-12-30",
-      "execution_date": "2026-12-31",
-      "ticker": "2379",
-      "side": "buy",
-      "rank": 4,
-      "score": 3.8333,
-      "model_entry_ref": "next_open",
-      "reference_close": 917.0,
-      "limit_price": 917.0,
-      "tp_price": 1112.4,
-      "sl_price": 770.45,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-28",
-      "model_version": "v8.5"
-    },
-    {
-      "signal_date": "2026-12-30",
-      "execution_date": "2026-12-31",
-      "ticker": "3036",
-      "side": "buy",
-      "rank": 5,
-      "score": 3.7,
-      "model_entry_ref": "next_open",
-      "reference_close": 207.0,
-      "limit_price": 207.0,
-      "tp_price": 244.6,
-      "sl_price": 178.8,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-28",
-      "model_version": "v8.5"
-    },
-    {
-      "signal_date": "2026-12-30",
-      "execution_date": "2026-12-31",
-      "ticker": "1519",
-      "side": "buy",
-      "rank": 6,
-      "score": 3.6833,
-      "model_entry_ref": "next_open",
-      "reference_close": 650.0,
-      "limit_price": 650.0,
-      "tp_price": 789.6,
-      "sl_price": 545.3,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-28",
-      "model_version": "v8.5"
-    },
-    {
-      "signal_date": "2026-12-30",
-      "execution_date": "2026-12-31",
-      "ticker": "6446",
-      "side": "buy",
-      "rank": 7,
-      "score": 3.6167,
-      "model_entry_ref": "next_open",
-      "reference_close": 1425.0,
-      "limit_price": 1425.0,
-      "tp_price": 1725.0,
-      "sl_price": 1200.0,
-      "max_hold_days": 20,
-      "time_exit": "2027-01-28",
-      "model_version": "v8.5"
-    }
-  ]
+  "plan": {
+    "no_order_reason": "大盤趨勢轉弱，停止進場",
+    "block_reason": "regime_off",
+    "regime_scale": 0.0,
+    "held": [],
+    "max_positions": 10
+  },
+  "orders": []
 }
