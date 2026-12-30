@@ -644,3 +644,14 @@ def test_watchdog_workflow_is_separate_from_report_and_deploy():
     assert wf['permissions'] == {'contents': 'read'}
     deploy = open(os.path.join(base, 'deploy_pages.yml'), encoding='utf-8').read()
     assert 'Watch data sources' not in deploy
+
+
+def test_daily_report_is_gated_by_tests():
+    """每日流程必須先通過測試才能產生訂單；測試流程不可有寫入權限。"""
+    yaml = pytest.importorskip('yaml')
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.github', 'workflows')
+    daily = yaml.safe_load(open(os.path.join(base, 'update_ai_report.yml'), encoding='utf-8'))
+    tests = yaml.safe_load(open(os.path.join(base, 'tests.yml'), encoding='utf-8'))
+    assert daily['jobs']['tests']['uses'] == './.github/workflows/tests.yml'
+    assert daily['jobs']['generate-report']['needs'] == 'tests'
+    assert tests['permissions'] == {'contents': 'read'}

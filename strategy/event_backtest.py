@@ -1271,8 +1271,9 @@ class EventDrivenBacktester:
 
                     actual_cost = trade_amount * (1 + self.buy_cost)  # 含買入手續費
 
-                    if i == plan_idx and not trade_amount > 0:
-                        plan_skips[ticker] = 'zero_size'  # 例：VIX 28~33 時部位乘數為 0
+                    # 例：VIX 28~33 時部位乘數為 0。不可建立空部位：會占用名額，出場報酬也是 NaN
+                    if not trade_amount > 0:
+                        plan_skips[ticker] = 'zero_size'
                         continue
                     if capital < actual_cost:
                         plan_skips[ticker] = 'no_cash'
