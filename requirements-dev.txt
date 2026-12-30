@@ -1,0 +1,4 @@
+# 跑測試需要的套件（正式流程不需要）
+-r requirements.txt
+pytest
+pyyaml

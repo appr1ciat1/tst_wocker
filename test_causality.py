@@ -159,6 +159,21 @@ def test_zero_size_is_never_an_order():
     assert all(p['orders'] == [] for p in plans)
 
 
+@pytest.mark.parametrize('name', ['v85', 'guard', 'surge', 'surge_pro'])
+def test_no_phantom_positions_when_vix_blocks_entries(name):
+    """VIX 28~33 時部位乘數為 0：回測不可建立金額 0 的部位（會占名額、報酬變成 NaN）。"""
+    data = make_panel()
+    idx = data['Close'].index
+    vix = pd.Series(16.0, index=idx)
+    vix.iloc[70:100] = 30.0
+    trades = run(name, data, vix=vix)[0]
+    assert trades['Return_Pct'].notna().all()
+    entry = pd.to_datetime(trades['Entry_Date'])
+    # 進場看前一日 VIX，所以被擋的是 71~100
+    assert not entry.isin(idx[71:101]).any()
+    assert entry.isin(idx[101:112]).any()   # 解除後要恢復進場，確認不是整段都沒交易
+
+
 def test_untraded_signal_day_is_not_ordered():
     data = {k: v.iloc[:120].copy() for k, v in make_panel().items()}
     first = run('v85', data, plan=True)[2]

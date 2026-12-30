@@ -1,0 +1,43 @@
+name: Tests
+
+# 什麼時候跑：
+#   push          任何分支有新 commit（同一 repo 的 PR 會直接顯示這個結果）
+#   pull_request  只有從 fork 來的 PR 需要，見下方 if
+#   workflow_call 每日報表流程會先呼叫這裡，測試沒過就不產生訂單
+on:
+  push:
+    branches-ignore: [gh-pages]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+# 測試只需要讀程式碼，不給寫入權限
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    # 同 repo 的 PR 已由 push 觸發過，避免同一個 commit 跑兩次
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # 一組失敗時另一組照跑，一次看到所有問題
+      fail-fast: false
+      matrix:
+        include:
+          - name: 資料與訂單
+            args: --deselect test_causality.py test_*.py
+          - name: 策略因果性
+            args: test_causality.py
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      # 只收根目錄的 test_*.py；直接跑 pytest 會收進需要連網的研究腳本
+      - run: python -m pytest -q ${{ matrix.args }}
