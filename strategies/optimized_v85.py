@@ -16,11 +16,12 @@ mom_surge_pro (SURGE PRO)：SURGE 去風險不變 + 更激進分段加碼（VIX 
                    更高、cap 1.9、hold 25）。四段式：弱 0% / 強 12.5% / 更強(breadth≥.62,VIX≤18)
                    17% / 最強(breadth≥.72,VIX≤15) 18.5%。追最高報酬，代價是 2022 較弱。
 
-績效（2019-07→2026-12-23，動態 Top-60，0 滑價；2026-12 修正引擎同日前視後重算）：
-  baseline v8.5 : ann 30.8% / Sharpe 1.21 / MDD -26.5% / 918 筆
-  mom_guard     : ann 34.7% / Sharpe 1.41 / MDD -21.9% / 984 筆
-  mom_surge     : ann 42.3% / Sharpe 1.48 / MDD -24.5% / 881 筆
-  mom_surge_pro : ann 32.6% / Sharpe 1.24 / MDD -29.2% / 732 筆
+績效（2019-01→2026-12-30，正式流程、0 滑價；2026-12 修正引擎同日前視後）：
+  baseline v8.5 : ann 27.4% / Sharpe 1.12 / MDD -35.5% / 924 筆
+  mom_guard     : ann 29.4% / Sharpe 1.21 / MDD -25.2% / 1004 筆
+  mom_surge     : ann 36.2% / Sharpe 1.34 / MDD -24.9% / 837 筆
+  mom_surge_pro : ann 41.7% / Sharpe 1.47 / MDD -25.7% / 772 筆
+排名不穩定：歷史行情只少一天，年化就可能差 5 個百分點以上。
 下方參數註解中的 2026-07 以前數字（含 PBO、DSR、2022 OOS）來自修正前的引擎，尚未重算。
 """
 
@@ -51,7 +52,7 @@ SURGE_PARAMS = dict(
     max_regime_scale=1.7, strong_tiers=[(0.65, 20.0, 1.45), (0.75, 15.0, 1.75)],
 )
 # SURGE PRO：去風險不變，但「分段加碼」更激進（放寬 VIX 門檻 28、更高倍數、cap 1.9、hold 25）。
-# 設計目標是更高報酬；修正前視後全期年化並未高於 SURGE（見檔頭）。
+# 設計目標是更高報酬；與 SURGE 的差距在雜訊範圍內（見檔頭）。
 SURGE_PRO_PARAMS = dict(
     sl_atr=3.5, hold_days=25, regime_graduated=True, breadth_regime=True, regime_floor=0.0,
     dynamic_topk=True, dynamic_gap_filter=True, position_size=0.10,

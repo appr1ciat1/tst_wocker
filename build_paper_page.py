@@ -558,8 +558,8 @@ def build_html(results, sig_file, signals, sells, tm_stats, tm_trades, buy_round
         "<td>去風險＋不過度集中</td></tr>"
         "</table>"
         "<p style='color:#cbd5e1;font-size:.88rem;margin:12px 0 0;line-height:1.65'>"
-        "上表是各策略的設計意圖。2026-12 修正回測的同日前視後，SURGE PRO 不再是全期最高，"
-        "四策略差距多在雜訊範圍內；實際數字以上方摘要表為準。</p>"
+        "上表是各策略的設計意圖。2026-12 修正回測的同日前視後，四策略績效全面下修，"
+        "且排名不穩定（歷史行情只少一天，年化就可能差 5 個百分點以上）；實際數字以上方摘要表為準。</p>"
     )
 
     inst_widget_html = build_inst_widget()
