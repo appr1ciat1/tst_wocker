@@ -1,0 +1,152 @@
+{
+  "created_at": "2026-12-30T09:34:48.066476",
+  "strategy_version": "v8.5",
+  "git_sha": "e0e0ba3246c71001b3dac6307ccc38291c44bab9",
+  "report_date": "2026-12-30",
+  "config": {
+    "tp_pct": 0.15,
+    "sl_pct": 0.08,
+    "max_hold_days": 20,
+    "initial_capital": 200000,
+    "threshold": 2.0,
+    "tp_sl_mode": "atr",
+    "tp_atr_mult": 4.0,
+    "sl_atr_mult": 3.5,
+    "trailing_stop": false,
+    "trailing_atr_mult": 2.0,
+    "top_k": 7,
+    "buy_cost": 0.001425,
+    "sell_cost": 0.004425,
+    "hybrid_tiered": false,
+    "target_ann_vol": 0.15,
+    "data_gap_fills": [
+      {
+        "date": "2019-09-09",
+        "status": "filled",
+        "n_filled": 113,
+        "n_active": 113,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {
+          "TWSE": 108,
+          "TPEx": 5
+        },
+        "reason": null
+      },
+      {
+        "date": "2021-04-06",
+        "status": "filled",
+        "n_filled": 113,
+        "n_active": 114,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {
+          "TWSE": 108,
+          "TPEx": 5
+        },
+        "reason": null
+      },
+      {
+        "date": "2021-08-17",
+        "status": "filled",
+        "n_filled": 113,
+        "n_active": 114,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {
+          "TWSE": 108,
+          "TPEx": 5
+        },
+        "reason": null
+      },
+      {
+        "date": "2022-02-04",
+        "status": "closed",
+        "n_filled": 0,
+        "n_active": 0,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {},
+        "reason": null
+      },
+      {
+        "date": "2023-01-18",
+        "status": "closed",
+        "n_filled": 0,
+        "n_active": 0,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {},
+        "reason": null
+      },
+      {
+        "date": "2024-10-31",
+        "status": "closed",
+        "n_filled": 0,
+        "n_active": 0,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {},
+        "reason": null
+      },
+      {
+        "date": "2025-08-01",
+        "status": "filled",
+        "n_filled": 114,
+        "n_active": 114,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {
+          "TWSE": 110,
+          "TPEx": 4
+        },
+        "reason": null
+      },
+      {
+        "date": "2026-07-10",
+        "status": "closed",
+        "n_filled": 0,
+        "n_active": 0,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {},
+        "reason": null
+      },
+      {
+        "date": "2026-10-23",
+        "status": "closed",
+        "n_filled": 0,
+        "n_active": 0,
+        "one_sided": 0,
+        "missing": [],
+        "rejected": [],
+        "sources": {},
+        "reason": null
+      }
+    ]
+  },
+  "metrics": {
+    "total_return": 9.220919843889552,
+    "ann_return": 0.36534585771178785,
+    "sharpe": 1.3937568520282402,
+    "geometric_sharpe": 1.4892517121898905,
+    "sortino": 1.8775268647566479,
+    "calmar": 1.2783322277434266,
+    "max_drawdown_pct": -0.2857988320897721,
+    "total_trades": 1073
+  },
+  "artifacts": {
+    "equity": "artifacts/equity_20261230.csv",
+    "trades": "artifacts/trades_20261230.csv",
+    "signals": "artifacts/signals_20261230.csv",
+    "orders": "artifacts/orders_20261230.json"
+  }
+}
